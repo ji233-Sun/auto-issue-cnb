@@ -1,0 +1,12 @@
+services:
+  bot:
+    # GitHub Actions 自动构建的镜像（见 .github/workflows/docker.yml）
+    # 私有包需先在服务器上 docker login ghcr.io（用 read:packages 的 PAT）
+    # 本地构建则改为：build: . 并注释掉 image
+    image: ghcr.io/ji233-sun/auto-issue-cnb:latest
+    container_name: auto-issue-cnb
+    env_file: .env
+    volumes:
+      # 聊天记录持久化
+      - ./data:/app/data
+    restart: unless-stopped
