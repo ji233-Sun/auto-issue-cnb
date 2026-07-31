@@ -8,6 +8,7 @@ QQ 机器人原型：监听聊天记录（QQ 官方机器人 API，WebSocket 接
 - 消息按会话落盘到 `data/messages/*.jsonl`，每个会话只保留最近 `MESSAGE_MAX_RECORDS` 条（默认 1000）
 - 图片/附件以 `[图片]` 占位符记录（Deepseek 无视觉）
 - `/总结` 触发：聊天记录 + `background.md` 项目背景 → Deepseek 生成需求风格 Issue → CNB OpenAPI 创建 → 回复 Issue 链接
+- `/issue` 触发：仅凭指令后的一段文本（+ `background.md` 项目背景）→ Deepseek 整理成需求 Issue → CNB OpenAPI 创建，不关联聊天记录
 
 ## 指令
 
@@ -16,6 +17,8 @@ QQ 机器人原型：监听聊天记录（QQ 官方机器人 API，WebSocket 接
 /总结 100          最近 100 条
 /总结 肉鸽         只提炼「肉鸽」相关内容
 /总结 100 肉鸽     指定条数 + 指定主题
+
+/issue <需求描述>   直接根据这段文本创建 Issue，不读取聊天记录
 ```
 
 ## 本地运行

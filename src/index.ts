@@ -4,10 +4,11 @@ import { TokenManager } from "./qq/auth.ts";
 import { QQGateway, type QQMessageEvent } from "./qq/gateway.ts";
 import { sendTextReply } from "./qq/api.ts";
 import { MessageStore, toTranscript } from "./store.ts";
-import { summarize } from "./summarizer.ts";
+import { summarize, draftIssueFromText, type IssueDraft } from "./summarizer.ts";
 import { createIssue } from "./cnb.ts";
 
 const TRIGGER = "/总结";
+const ISSUE_TRIGGER = "/issue";
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -32,6 +33,10 @@ async function main(): Promise<void> {
     // 触发指令不落盘，避免污染总结内容
     if (event.content.startsWith(TRIGGER)) {
       await handleSummarize(event);
+      return;
+    }
+    if (event.content.startsWith(ISSUE_TRIGGER)) {
+      await handleIssue(event);
       return;
     }
     await store.append(event.conversationId, {
@@ -64,18 +69,44 @@ async function main(): Promise<void> {
       const issue = await createIssue(config.cnbToken, config.cnbRepo, draft.title, issueBody);
       console.log(`[cnb] Issue #${issue.number} 已创建: ${issue.url}`);
 
-      const decisions = draft.keyDecisions.length
-        ? `\n关键决策：${draft.keyDecisions.map((d, i) => `${i + 1}. ${d}`).join("；")}`
-        : "";
-      await reply(
-        event,
-        `Issue 已创建 ✅\n${issue.url}\n标题：${draft.title}\n摘要：${draft.summary}${decisions}`,
-        2,
-      );
+      await replyIssueResult(event, draft, issue.url);
     } catch (err) {
       console.error("[cmd] 总结失败:", err);
       await reply(event, `总结失败：${err instanceof Error ? err.message : String(err)}`, 2);
     }
+  }
+
+  async function handleIssue(event: QQMessageEvent): Promise<void> {
+    // 语法：/issue <需求描述>，仅凭这段文本提炼 Issue，不关联聊天记录
+    const text = event.content.slice(ISSUE_TRIGGER.length).trim();
+    console.log(`[cmd] ${event.conversationId} 触发 /issue，文本长度=${text.length}`);
+
+    if (!text) {
+      await reply(event, "用法：/issue <需求描述>，例如：/issue 给豌豆射手加一个夜间攻速加成");
+      return;
+    }
+
+    await reply(event, "收到，正在整理需求并创建 Issue…");
+
+    try {
+      const draft = await draftIssueFromText(config.deepseekApiKey, config.deepseekModel, background, text);
+      const issueBody = `${draft.bodyMarkdown}\n\n---\n\n> 本 Issue 由 QQ 机器人自动生成，来源：${event.conversationId} 手动指令 /issue\n>\n> 原始描述：${text}`;
+      const issue = await createIssue(config.cnbToken, config.cnbRepo, draft.title, issueBody);
+      console.log(`[cnb] Issue #${issue.number} 已创建: ${issue.url}`);
+
+      await replyIssueResult(event, draft, issue.url);
+    } catch (err) {
+      console.error("[cmd] /issue 失败:", err);
+      await reply(event, `创建 Issue 失败：${err instanceof Error ? err.message : String(err)}`, 2);
+    }
+  }
+
+  /** 创建成功后统一回复 Issue 链接、标题、摘要与关键决策 */
+  async function replyIssueResult(event: QQMessageEvent, draft: IssueDraft, url: string): Promise<void> {
+    const decisions = draft.keyDecisions.length
+      ? `\n关键决策：${draft.keyDecisions.map((d, i) => `${i + 1}. ${d}`).join("；")}`
+      : "";
+    await reply(event, `Issue 已创建 ✅\n${url}\n标题：${draft.title}\n摘要：${draft.summary}${decisions}`, 2);
   }
 
   async function reply(event: QQMessageEvent, content: string, msgSeq = 1): Promise<void> {
