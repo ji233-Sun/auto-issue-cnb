@@ -1,10 +1,13 @@
 /**
- * 离线演示：不连 QQ，用样例聊天记录验证 Deepseek「总结上下文」链路。
+ * 离线演示：不连 QQ，模拟一场「开启讨论 → 讨论 → 结束总结」链路。
  * 用法：DEEPSEEK_API_KEY=xxx bun run demo
  */
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { loadDemoConfig } from "../src/config.ts";
 import { toTranscript, type ChatRecord } from "../src/store.ts";
+import { DiscussionManager } from "../src/discussion.ts";
 import { summarizeContext } from "../src/summarizer.ts";
 
 const SAMPLE: ChatRecord[] = [
@@ -43,18 +46,26 @@ const SAMPLE: ChatRecord[] = [
 const config = loadDemoConfig();
 const background = await readFile("background.md", "utf8");
 
-console.log("=== 输入转录 ===");
-console.log(toTranscript(SAMPLE));
-console.log("\n=== 调用 Deepseek 总结上下文中… ===\n");
+// 用系统临时目录模拟一次讨论会话（不写进项目 data/）
+const discussions = new DiscussionManager(join(tmpdir(), "auto-issue-cnb-demo"));
+const cid = "demo_group_issue567";
 
-// 可传入 Prompt 指定总结对象，例如：
-// const summary = await summarizeContext(config.deepseekApiKey, config.deepseekModel, background, toTranscript(SAMPLE), "夜间数值相关的 bug 和待办");
+console.log("=== 开启讨论 ===");
+await discussions.start(cid, { topic: "Issue567 夜间数值平衡调整", startedAt: SAMPLE[0].timestamp });
+for (const r of SAMPLE) await discussions.append(cid, r);
+console.log(`已记录 ${SAMPLE.length} 条讨论消息（主题：Issue567 夜间数值平衡调整）`);
+
+console.log("\n=== 结束并总结中… ===\n");
+const meta = (await discussions.getActive(cid))!;
+const records = await discussions.readRecords(cid);
 const summary = await summarizeContext(
   config.deepseekApiKey,
   config.deepseekModel,
   background,
-  toTranscript(SAMPLE),
+  toTranscript(records),
+  meta.topic,
 );
+await discussions.close(cid);
 
-console.log("=== 上下文总结 ===\n");
+console.log("=== 讨论总结 ===\n");
 console.log(summary);
