@@ -1,32 +1,33 @@
 # auto-issue-cnb
 
-QQ 机器人原型：监听聊天记录（QQ 官方机器人 API，WebSocket 接入），触发 `/总结` 后用 Deepseek 把讨论提炼成「需求 Issue」，通过 CNB OpenAPI 自动创建到 `pvzcs/pvz-adventure-new`。
+QQ 机器人原型：监听聊天记录（QQ 官方机器人 API，WebSocket 接入），触发 `/总结` 后用 Deepseek 把讨论提炼成「上下文总结」，方便直接发给 AI 助手（Agent）去理解背景并执行。机器人不再自动创建 Issue，`/issue` 会引导用户到项目仓库直接提交。
 
 ## 工作原理
 
 - 通过 WebSocket Gateway 接收消息事件：单聊全量（`C2C_MESSAGE_CREATE`）、群消息（`GROUP_AT_MESSAGE_CREATE`，开启「接收所有消息」后为 `GROUP_MESSAGE_CREATE` 全量）
 - 消息按会话落盘到 `data/messages/*.jsonl`，每个会话只保留最近 `MESSAGE_MAX_RECORDS` 条（默认 1000）
 - 图片/附件以 `[图片]` 占位符记录（Deepseek 无视觉）
-- `/总结` 触发：聊天记录 + `background.md` 项目背景 → Deepseek 生成需求风格 Issue → CNB OpenAPI 创建 → 回复 Issue 链接
-- `/issue` 触发：仅凭指令后的一段文本（+ `background.md` 项目背景）→ Deepseek 整理成需求 Issue → CNB OpenAPI 创建，不关联聊天记录
+- `/总结` 触发：聊天记录 + `background.md` 项目背景 + 可选的「总结对象 Prompt」→ Deepseek 生成结构化上下文总结 → 返回 Markdown 总结（讨论背景/核心结论/待办与下一步/关键细节），可直接转发给 AI 助手执行
+- `/issue` 触发：不再自动创建，回复项目仓库链接引导用户直接提交
 
 ## 指令
 
 ```
-/总结              最近 50 条（SUMMARY_DEFAULT_N）
-/总结 100          最近 100 条
-/总结 肉鸽         只提炼「肉鸽」相关内容
-/总结 100 肉鸽     指定条数 + 指定主题
+/总结              总结最近 50 条（SUMMARY_DEFAULT_N），输出上下文总结
+/总结 100          总结最近 100 条
+/总结 肉鸽         只总结「肉鸽」相关内容
+/总结 100 肉鸽     指定条数 + 指定总结对象
+/总结 把夜间数值相关的 bug 和待办总结出来    Prompt 可以是更具体的指令
 
-/issue <需求描述>   直接根据这段文本创建 Issue，不读取聊天记录
+/issue <需求描述>   引导到项目仓库直接提交 Issue（不再自动创建）
 ```
 
 ## 本地运行
 
 ```bash
-cp .env.example .env   # 填入 QQ_APPID / QQ_SECRET / DEEPSEEK_API_KEY / CNB_TOKEN
+cp .env.example .env   # 填入 QQ_APPID / QQ_SECRET / DEEPSEEK_API_KEY
 bun run start          # 启动机器人
-bun run demo           # 离线测试 Deepseek 总结链路（不连 QQ、不建 Issue）
+bun run demo           # 离线测试 Deepseek 总结上下文链路（不连 QQ）
 ```
 
 注意：机器人未上线时需在 `.env` 设 `QQ_SANDBOX=true`；群全量消息需在 [QQ 开放平台管理端](https://q.qq.com) 开启「接收所有消息」。

@@ -1,11 +1,11 @@
 /**
- * 离线演示：不连 QQ、不建 Issue，用样例聊天记录验证 Deepseek 总结链路。
+ * 离线演示：不连 QQ，用样例聊天记录验证 Deepseek「总结上下文」链路。
  * 用法：DEEPSEEK_API_KEY=xxx bun run demo
  */
 import { readFile } from "node:fs/promises";
 import { loadDemoConfig } from "../src/config.ts";
 import { toTranscript, type ChatRecord } from "../src/store.ts";
-import { summarize } from "../src/summarizer.ts";
+import { summarizeContext } from "../src/summarizer.ts";
 
 const SAMPLE: ChatRecord[] = [
   {
@@ -45,13 +45,16 @@ const background = await readFile("background.md", "utf8");
 
 console.log("=== 输入转录 ===");
 console.log(toTranscript(SAMPLE));
-console.log("\n=== 调用 Deepseek 总结中… ===\n");
+console.log("\n=== 调用 Deepseek 总结上下文中… ===\n");
 
-const draft = await summarize(config.deepseekApiKey, config.deepseekModel, background, toTranscript(SAMPLE));
+// 可传入 Prompt 指定总结对象，例如：
+// const summary = await summarizeContext(config.deepseekApiKey, config.deepseekModel, background, toTranscript(SAMPLE), "夜间数值相关的 bug 和待办");
+const summary = await summarizeContext(
+  config.deepseekApiKey,
+  config.deepseekModel,
+  background,
+  toTranscript(SAMPLE),
+);
 
-console.log("标题:", draft.title);
-console.log("摘要:", draft.summary);
-console.log("关键决策:");
-for (const d of draft.keyDecisions) console.log(" -", d);
-console.log("\n=== Issue 正文 ===\n");
-console.log(draft.bodyMarkdown);
+console.log("=== 上下文总结 ===\n");
+console.log(summary);

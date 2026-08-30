@@ -1,4 +1,4 @@
-# 运行时仅需 Bun（CNB Issue 走 OpenAPI，无其他外部依赖）
+# 运行时仅需 Bun，无其他外部依赖
 FROM oven/bun:1-debian
 
 WORKDIR /app

@@ -4,8 +4,7 @@ import { TokenManager } from "./qq/auth.ts";
 import { QQGateway, type QQMessageEvent } from "./qq/gateway.ts";
 import { sendTextReply } from "./qq/api.ts";
 import { MessageStore, toTranscript } from "./store.ts";
-import { summarize, draftIssueFromText, type IssueDraft } from "./summarizer.ts";
-import { createIssue } from "./cnb.ts";
+import { summarizeContext } from "./summarizer.ts";
 
 const TRIGGER = "/总结";
 const ISSUE_TRIGGER = "/issue";
@@ -36,7 +35,7 @@ async function main(): Promise<void> {
       return;
     }
     if (event.content.startsWith(ISSUE_TRIGGER)) {
-      await handleIssue(event);
+      await handleIssueGuide(event);
       return;
     }
     await store.append(event.conversationId, {
@@ -49,11 +48,13 @@ async function main(): Promise<void> {
     console.log(`[msg] ${event.conversationId} ${event.authorName ?? event.authorOpenid}: ${event.content}`);
   }
 
+  /**
+   * /总结 [条数] [Prompt]：总结上下文，返回一段可直接转发给 AI 助手执行的 Markdown 总结。
+   * 条数缺省用 SUMMARY_DEFAULT_N；Prompt 用于指定本次要总结的对象（自由写一句话/一段指令），过滤无关闲聊。
+   */
   async function handleSummarize(event: QQMessageEvent): Promise<void> {
-    // 语法：/总结 [条数] [主题]
-    // 条数缺省用 SUMMARY_DEFAULT_N；主题用于聚焦总结范围，过滤无关闲聊
-    const { count: n, topic } = parseSummarizeArgs(event.content, config.summaryDefaultN);
-    console.log(`[cmd] ${event.conversationId} 触发总结，取最近 ${n} 条，主题=${topic ?? "无"}`);
+    const { count: n, topic: prompt } = parseSummarizeArgs(event.content, config.summaryDefaultN);
+    console.log(`[cmd] ${event.conversationId} 触发总结上下文，取最近 ${n} 条，Prompt=${prompt ?? "无"}`);
 
     const records = await store.readRecent(event.conversationId, n);
     if (records.length === 0) {
@@ -61,52 +62,36 @@ async function main(): Promise<void> {
       return;
     }
 
-    await reply(event, `收到，正在总结最近 ${records.length} 条消息${topic ? `（主题：${topic}）` : ""}并创建 Issue…`);
+    await reply(event, `收到，正在总结最近 ${records.length} 条消息的上下文${prompt ? `（关注：${prompt}）` : ""}…`);
 
     try {
-      const draft = await summarize(config.deepseekApiKey, config.deepseekModel, background, toTranscript(records), topic);
-      const issueBody = `${draft.bodyMarkdown}\n\n---\n\n> 本 Issue 由 QQ 机器人自动生成，来源：${event.conversationId} 最近 ${records.length} 条消息（${records[0].timestamp} ~ ${records[records.length - 1].timestamp}）`;
-      const issue = await createIssue(config.cnbToken, config.cnbRepo, draft.title, issueBody);
-      console.log(`[cnb] Issue #${issue.number} 已创建: ${issue.url}`);
-
-      await replyIssueResult(event, draft, issue.url);
+      const summary = await summarizeContext(
+        config.deepseekApiKey,
+        config.deepseekModel,
+        background,
+        toTranscript(records),
+        prompt,
+      );
+      console.log(`[cmd] 上下文总结完成，长度=${summary.length}`);
+      await reply(
+        event,
+        `上下文总结（${records[0].timestamp} ~ ${records[records.length - 1].timestamp}）：\n\n${summary}\n\n---\n把上面这段总结直接发给 AI 助手，即可让它理解背景并执行。`,
+        2,
+      );
     } catch (err) {
       console.error("[cmd] 总结失败:", err);
       await reply(event, `总结失败：${err instanceof Error ? err.message : String(err)}`, 2);
     }
   }
 
-  async function handleIssue(event: QQMessageEvent): Promise<void> {
-    // 语法：/issue <需求描述>，仅凭这段文本提炼 Issue，不关联聊天记录
-    const text = event.content.slice(ISSUE_TRIGGER.length).trim();
-    console.log(`[cmd] ${event.conversationId} 触发 /issue，文本长度=${text.length}`);
-
-    if (!text) {
-      await reply(event, "用法：/issue <需求描述>，例如：/issue 给豌豆射手加一个夜间攻速加成");
-      return;
-    }
-
-    await reply(event, "收到，正在整理需求并创建 Issue…");
-
-    try {
-      const draft = await draftIssueFromText(config.deepseekApiKey, config.deepseekModel, background, text);
-      const issueBody = `${draft.bodyMarkdown}\n\n---\n\n> 本 Issue 由 QQ 机器人自动生成，来源：${event.conversationId} 手动指令 /issue\n>\n> 原始描述：${text}`;
-      const issue = await createIssue(config.cnbToken, config.cnbRepo, draft.title, issueBody);
-      console.log(`[cnb] Issue #${issue.number} 已创建: ${issue.url}`);
-
-      await replyIssueResult(event, draft, issue.url);
-    } catch (err) {
-      console.error("[cmd] /issue 失败:", err);
-      await reply(event, `创建 Issue 失败：${err instanceof Error ? err.message : String(err)}`, 2);
-    }
-  }
-
-  /** 创建成功后统一回复 Issue 链接、标题、摘要与关键决策 */
-  async function replyIssueResult(event: QQMessageEvent, draft: IssueDraft, url: string): Promise<void> {
-    const decisions = draft.keyDecisions.length
-      ? `\n关键决策：${draft.keyDecisions.map((d, i) => `${i + 1}. ${d}`).join("；")}`
-      : "";
-    await reply(event, `Issue 已创建 ✅\n${url}\n标题：${draft.title}\n摘要：${draft.summary}${decisions}`, 2);
+  /** /issue 不再自动创建 Issue，改为引导用户到项目仓库直接提交 */
+  async function handleIssueGuide(event: QQMessageEvent): Promise<void> {
+    console.log(`[cmd] ${event.conversationId} 触发 /issue，引导用户到仓库提交`);
+    await reply(
+      event,
+      `机器人已不再自动创建 Issue。\n请直接到项目仓库提交：\nhttps://cnb.cool/${config.cnbRepo}/-/issues\n\n把需求写清楚（标题 + 描述），越具体越好。`,
+      2,
+    );
   }
 
   async function reply(event: QQMessageEvent, content: string, msgSeq = 1): Promise<void> {
@@ -128,9 +113,9 @@ async function main(): Promise<void> {
 await main();
 
 /**
- * 解析 "/总结 [条数] [主题]"：
- * - 首个 token 是正整数 → 作为条数，其余为主题
- * - 否则整个余串作为主题
+ * 解析 "/总结 [条数] [Prompt]"：
+ * - 首个 token 是正整数 → 作为条数，其余为 Prompt
+ * - 否则整个余串作为 Prompt
  */
 function parseSummarizeArgs(content: string, defaultN: number): { count: number; topic?: string } {
   const rest = content.slice(TRIGGER.length).trim();

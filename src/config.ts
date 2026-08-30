@@ -4,8 +4,8 @@ export interface Config {
   deepseekApiKey: string;
   deepseekModel: string;
   sandbox: boolean;
+  /** 目标 CNB 仓库（组织/仓库名），用于 /issue 时引导用户到仓库提交 */
   cnbRepo: string;
-  cnbToken: string;
   summaryDefaultN: number;
   /** 每个会话最多保留的消息条数（超出后裁剪到该值） */
   maxRecordsPerChat: number;
@@ -23,7 +23,6 @@ export function loadConfig(): Config {
     deepseekModel: process.env.DEEPSEEK_MODEL ?? "deepseek-chat",
     sandbox,
     cnbRepo: process.env.CNB_REPO ?? "pvzcs/pvz-adventure-new",
-    cnbToken: requireEnv("CNB_TOKEN"),
     summaryDefaultN: Number(process.env.SUMMARY_DEFAULT_N ?? 50),
     maxRecordsPerChat: Number(process.env.MESSAGE_MAX_RECORDS ?? 1000),
     dataDir: process.env.DATA_DIR ?? "data",
